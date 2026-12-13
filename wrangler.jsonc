@@ -1,0 +1,42 @@
+{
+	"$schema": "node_modules/wrangler/config-schema.json",
+	"name": "links-free",
+	"main": "src/index.ts",
+	"compatibility_date": "2026-12-13",
+	"compatibility_flags": [
+		"nodejs_compat"
+	],
+	"observability": {
+		"enabled": true,
+		"logs": {
+			"enabled": true,
+			"head_sampling_rate": 1
+		},
+		"traces": {
+			"enabled": true,
+			"head_sampling_rate": 0.1
+		}
+	},
+	"vars": {
+		"APP_NAME": "LinkFree"
+	},
+	"secrets": {
+		"required": [
+			"SESSION_SECRET"
+		]
+	},
+	"d1_databases": [
+		{
+			"binding": "DB",
+			"database_name": "links-free-db",
+			"database_id": "6c4a48f6-3b91-48b3-a9fa-fb7223aa4ce3",
+			"migrations_dir": "migrations"
+		}
+	],
+	"kv_namespaces": [
+		{
+			"binding": "PAGES_KV",
+			"id": "466796d7d38e41cc8147bd5010132a51"
+		}
+	]
+}

@@ -1,0 +1,19 @@
+services:
+  app:
+    build: .
+    ports:
+      - "8787:8787"
+    volumes:
+      - ./src:/app/src
+      - ./migrations:/app/migrations
+      - ./scripts:/app/scripts
+      - ./test:/app/test
+      - ./wrangler.jsonc:/app/wrangler.jsonc
+      - ./tsconfig.json:/app/tsconfig.json
+      - ./vitest.config.ts:/app/vitest.config.ts
+      - wrangler_state:/app/.wrangler
+    environment:
+      - CI=false
+
+volumes:
+  wrangler_state:
