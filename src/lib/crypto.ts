@@ -102,7 +102,27 @@ async function importHmacKey(secret: string, usages: Array<"sign" | "verify">): 
   );
 }
 
-export async function signSessionToken(payload: SessionPayload, secret: string): Promise<string> {
+export function generateRandomBase64Url(byteLength = 32): string {
+  const bytes = new Uint8Array(new ArrayBuffer(byteLength));
+  crypto.getRandomValues(bytes);
+  return toBase64Url(bytes);
+}
+
+export async function sha256Base64Url(input: string): Promise<string> {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(input));
+  return toBase64Url(new Uint8Array(digest));
+}
+
+export async function timingSafeEqualStrings(a: string, b: string): Promise<boolean> {
+  const encoder = new TextEncoder();
+  const [hashA, hashB] = await Promise.all([
+    crypto.subtle.digest("SHA-256", encoder.encode(a)),
+    crypto.subtle.digest("SHA-256", encoder.encode(b)),
+  ]);
+  return crypto.subtle.timingSafeEqual(hashA, hashB);
+}
+
+export async function signSignedPayload<T extends { exp: number }>(payload: T, secret: string): Promise<string> {
   const payloadBytes = new TextEncoder().encode(JSON.stringify(payload));
   const payloadB64 = toBase64Url(payloadBytes);
   const key = await importHmacKey(secret, ["sign"]);
@@ -111,7 +131,10 @@ export async function signSessionToken(payload: SessionPayload, secret: string):
   return `${payloadB64}.${sigB64}`;
 }
 
-export async function verifySessionToken(token: string, secret: string): Promise<SessionPayload | null> {
+export async function verifySignedPayload<T extends { exp: number }>(
+  token: string,
+  secret: string
+): Promise<T | null> {
   const dotIdx = token.indexOf(".");
   if (dotIdx <= 0 || dotIdx === token.length - 1) return null;
   const payloadB64 = token.slice(0, dotIdx);
@@ -133,16 +156,28 @@ export async function verifySessionToken(token: string, secret: string): Promise
   if (!payloadBytes) return null;
 
   try {
-    const parsed = JSON.parse(new TextDecoder().decode(payloadBytes)) as Partial<SessionPayload>;
-    if (typeof parsed.sub !== "string" || typeof parsed.exp !== "number") {
+    const parsed = JSON.parse(new TextDecoder().decode(payloadBytes)) as Partial<T>;
+    if (typeof parsed.exp !== "number") {
       return null;
     }
     const nowSec = Math.floor(Date.now() / 1000);
     if (parsed.exp <= nowSec) {
       return null;
     }
-    return { sub: parsed.sub, exp: parsed.exp };
+    return parsed as T;
   } catch {
     return null;
   }
+}
+
+export async function signSessionToken(payload: SessionPayload, secret: string): Promise<string> {
+  return signSignedPayload(payload, secret);
+}
+
+export async function verifySessionToken(token: string, secret: string): Promise<SessionPayload | null> {
+  const parsed = await verifySignedPayload<SessionPayload>(token, secret);
+  if (!parsed || typeof parsed.sub !== "string") {
+    return null;
+  }
+  return { sub: parsed.sub, exp: parsed.exp };
 }

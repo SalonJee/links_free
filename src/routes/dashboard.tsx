@@ -1,5 +1,5 @@
 import { Hono } from "hono";
-import { requireAuthApi, requireAuthPage, verifySameOrigin } from "../lib/auth";
+import { getPublicOrigin, requireAuthApi, requireAuthPage, verifySameOrigin } from "../lib/auth";
 import {
   createLink,
   deleteLink,
@@ -18,12 +18,6 @@ import type { AppEnv } from "../types";
 import { DashboardPage } from "../views/dashboard";
 
 export const dashboardRoutes = new Hono<AppEnv>();
-
-function getPublicOrigin(reqUrl: string, hostHeader?: string): string {
-  const parsed = new URL(reqUrl);
-  const host = (hostHeader || parsed.host).replace(/^0\.0\.0\.0(?=:|$)/, "localhost");
-  return `${parsed.protocol}//${host}`;
-}
 
 dashboardRoutes.get("/dashboard", requireAuthPage, async (c) => {
   const user = c.get("user")!;

@@ -1,6 +1,6 @@
 import { SELF } from "cloudflare:test";
 import { env } from "cloudflare:workers";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { hashPassword, signSessionToken, verifyPassword, verifySessionToken } from "../src/lib/crypto";
 import { kvKeyForUsername } from "../src/lib/staticPage";
 import { normalizeAndValidateHttpUrl, validateHttpUrl, validateUsername } from "../src/lib/validation";
@@ -197,5 +197,110 @@ describe("LinkFree end-to-end flow", () => {
     expect(pageA).toContain("Jazz Night");
     expect(pageB).toContain("Chess Club");
     expect(pageB).not.toContain("Jazz Night");
+  });
+
+  it("completes Google OAuth PKCE onboarding and signs in returning Google users", async () => {
+    const startRes = await SELF.fetch("http://localhost/auth/google", { redirect: "manual" });
+    expect(startRes.status).toBe(302);
+
+    const authRedirect = new URL(startRes.headers.get("Location") ?? "");
+    expect(authRedirect.origin).toBe("https://accounts.google.com");
+    const state = authRedirect.searchParams.get("state") ?? "";
+    expect(state.length).toBeGreaterThan(10);
+    expect(authRedirect.searchParams.get("code_challenge_method")).toBe("S256");
+
+    const oauthCookie = (startRes.headers.get("Set-Cookie") ?? "").split(";")[0] ?? "";
+    expect(oauthCookie).toContain("linkfree_google_oauth=");
+
+    const realFetch = globalThis.fetch;
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = typeof input === "string" ? input : input instanceof Request ? input.url : input.toString();
+      if (url === "https://oauth2.googleapis.com/token") {
+        return new Response(JSON.stringify({ access_token: "mock-google-token" }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+      if (url === "https://openidconnect.googleapis.com/v1/userinfo") {
+        return new Response(
+          JSON.stringify({
+            sub: "google-sub-999",
+            email: "dramaclub@gmail.com",
+            email_verified: true,
+            name: "Drama Club",
+            picture: "https://example.com/drama.png",
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      }
+      return realFetch(input, init);
+    });
+
+    try {
+      const callbackRes = await SELF.fetch(
+        `http://localhost/auth/google/callback?code=auth-code-1&state=${encodeURIComponent(state)}`,
+        {
+          headers: { Cookie: oauthCookie },
+          redirect: "manual",
+        }
+      );
+      expect(callbackRes.status).toBe(302);
+      expect(callbackRes.headers.get("Location")).toBe("/auth/google/username");
+
+      const pendingCookie = (callbackRes.headers.get("Set-Cookie") ?? "")
+        .split(/,(?=[^;]+=)/)
+        .map((c) => c.trim().split(";")[0] ?? "")
+        .find((c) => c.startsWith("linkfree_google_pending="));
+      expect(pendingCookie).toBeTruthy();
+
+      // Finish onboarding by choosing username
+      const finishRes = await SELF.fetch("http://localhost/auth/google/username", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/x-www-form-urlencoded",
+          Cookie: pendingCookie ?? "",
+          Origin: "http://localhost",
+        },
+        body: new URLSearchParams({
+          username: "dramaclub",
+          displayName: "KU Drama Club",
+        }).toString(),
+        redirect: "manual",
+      });
+      expect(finishRes.status).toBe(302);
+      expect(finishRes.headers.get("Location")).toBe("/dashboard");
+
+      const row = await env.DB.prepare(
+        "SELECT username, google_id, email_verified, avatar_url FROM users WHERE username = ?"
+      )
+        .bind("dramaclub")
+        .first<{ username: string; google_id: string; email_verified: number; avatar_url: string }>();
+      expect(row).toEqual({
+        username: "dramaclub",
+        google_id: "google-sub-999",
+        email_verified: 1,
+        avatar_url: "https://example.com/drama.png",
+      });
+
+      const cachedHtml = await env.PAGES_KV.get(kvKeyForUsername("dramaclub"));
+      expect(cachedHtml).toContain("KU Drama Club");
+
+      // Returning Google user skips username screen and logs straight in
+      const startReturnRes = await SELF.fetch("http://localhost/auth/google", { redirect: "manual" });
+      const returnState = new URL(startReturnRes.headers.get("Location") ?? "").searchParams.get("state") ?? "";
+      const returnOauthCookie = (startReturnRes.headers.get("Set-Cookie") ?? "").split(";")[0] ?? "";
+
+      const returnCallbackRes = await SELF.fetch(
+        `http://localhost/auth/google/callback?code=auth-code-2&state=${encodeURIComponent(returnState)}`,
+        {
+          headers: { Cookie: returnOauthCookie },
+          redirect: "manual",
+        }
+      );
+      expect(returnCallbackRes.status).toBe(302);
+      expect(returnCallbackRes.headers.get("Location")).toBe("/dashboard");
+    } finally {
+      fetchSpy.mockRestore();
+    }
   });
 });

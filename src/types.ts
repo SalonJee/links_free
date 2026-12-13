@@ -5,6 +5,8 @@ export interface UserRow {
   username: string;
   email: string;
   password_hash: string;
+  google_id: string | null;
+  email_verified: number;
   display_name: string;
   bio: string;
   avatar_url: string;

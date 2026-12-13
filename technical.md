@@ -35,9 +35,9 @@ Unlike dynamic SSR apps that query the database on every visitor request, LinkFr
 
 ---
 
-## 3. Database Schema (`migrations/0001_init.sql`)
+## 3. Database Schema (`migrations/0001_init.sql`, `migrations/0002_google_auth.sql`)
 
-- **`users`**: `id` (UUID), `username` (unique slug), `email` (unique), `password_hash`, `display_name`, `bio`, `avatar_url`, `theme` (`stage` | `paper` | `sunset`), `is_active`, `published_at`, `created_at`, `updated_at`.
+- **`users`**: `id` (UUID), `username` (unique slug), `email` (unique), `password_hash`, `google_id` (unique nullable), `email_verified` (`0` | `1`), `display_name`, `bio`, `avatar_url`, `theme` (`stage` | `paper` | `sunset`), `is_active`, `published_at`, `created_at`, `updated_at`.
 - **`links`**: `id` (UUID), `user_id` (FK → `users.id` ON DELETE CASCADE), `title`, `url`, `position` (integer sort order), `is_enabled` (`0` | `1`), `created_at`, `updated_at`.
 
 ---
@@ -46,7 +46,8 @@ Unlike dynamic SSR apps that query the database on every visitor request, LinkFr
 
 All cryptographic primitives use the standard **Web Crypto API** (`crypto.subtle`, `crypto.getRandomValues`, `crypto.randomUUID`):
 
-- **Account Registration & Login:** Users sign up on `/signup` by choosing a unique public username, display name, email, and password (8+ characters), or sign in on `/login`.
+- **Email/Password Registration & Login:** Users can sign up on `/signup` with a unique public username, display name, email, and password (8+ characters), or sign in on `/login`.
+- **Login with Google (OAuth 2.0 + PKCE):** `/auth/google` uses cryptographic `state` + `S256` PKCE stored in a short-lived signed `HttpOnly` cookie (`linkfree_google_oauth`). `/auth/google/callback` verifies `email_verified === true`, signs in existing/matching users immediately, or sends new users to `/auth/google/username` to choose their public URL slug.
 - **Password Hashing:** `PBKDF2` with `SHA-256`, `100,000` iterations, and a 16-byte random salt per user, verified with `crypto.subtle.timingSafeEqual`.
 - **Stateless Signed Sessions:** Cookie `linkfree_session` stores a base64url JSON payload (`{ sub, exp }`, 7-day TTL) signed with **HMAC-SHA256** using `SESSION_SECRET` (stored in `.dev.vars` locally and Wrangler Secrets in production). Cookie flags: `HttpOnly`, `SameSite=Lax`, `Path=/`, and `Secure` on HTTPS requests.
 - **Origin / CSRF Protection:** Mutating auth and `/api/*` endpoints verify `Origin` / `Referer` against the request origin via `verifySameOrigin()`.
@@ -64,7 +65,7 @@ All cryptographic primitives use the standard **Web Crypto API** (`crypto.subtle
   - `DB` → D1 database (`links-free-db`, migrations in `migrations/`)
   - `PAGES_KV` → KV namespace
   - `APP_NAME` → non-secret environment variable (`"LinkFree"`)
-  - `SESSION_SECRET` → secret configured in `.dev.vars` locally or `npx wrangler secret put SESSION_SECRET` in production
+  - `SESSION_SECRET`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` → secrets configured in `.dev.vars` locally or via `npx wrangler secret put` in production
 - **Observability:** Workers Logs (`head_sampling_rate: 1`) and Traces (`head_sampling_rate: 0.1`) enabled, paired with structured JSON error logging in `src/index.ts`.
 - **Type Generation:** `npx wrangler types` (`npm run cf-typegen`) generates `worker-configuration.d.ts` so `Env` always matches `wrangler.jsonc`.
 
@@ -98,7 +99,8 @@ All cryptographic primitives use the standard **Web Crypto API** (`crypto.subtle
 ├── wrangler.jsonc
 ├── technical.md
 ├── migrations/
-│   └── 0001_init.sql          # D1 schema (users, links)
+│   ├── 0001_init.sql          # D1 schema (users, links)
+│   └── 0002_google_auth.sql   # Adds google_id and email_verified to users
 ├── scripts/
 │   └── docker-dev.sh          # Container entrypoint (secret, types, migrations, wrangler dev)
 ├── src/

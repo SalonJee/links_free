@@ -13,6 +13,10 @@ export async function getUserByEmail(db: D1Database, email: string): Promise<Use
   return db.prepare("SELECT * FROM users WHERE email = ? LIMIT 1").bind(email).first<UserRow>();
 }
 
+export async function getUserByGoogleId(db: D1Database, googleId: string): Promise<UserRow | null> {
+  return db.prepare("SELECT * FROM users WHERE google_id = ? LIMIT 1").bind(googleId).first<UserRow>();
+}
+
 export async function getUserByLoginIdentifier(db: D1Database, identifier: string): Promise<UserRow | null> {
   const normalized = identifier.trim().toLowerCase();
   return db
@@ -40,6 +44,47 @@ export async function createUser(
     .run();
 
   return (res.meta.changes ?? 0) === 1;
+}
+
+export async function createGoogleUser(
+  db: D1Database,
+  params: {
+    userId: string;
+    username: string;
+    email: string;
+    googleId: string;
+    displayName: string;
+    avatarUrl: string;
+  }
+): Promise<boolean> {
+  const res = await db
+    .prepare(
+      `INSERT INTO users (id, username, email, password_hash, google_id, email_verified, display_name, avatar_url)
+       VALUES (?, ?, ?, '', ?, 1, ?, ?)`
+    )
+    .bind(params.userId, params.username, params.email, params.googleId, params.displayName, params.avatarUrl)
+    .run();
+
+  return (res.meta.changes ?? 0) === 1;
+}
+
+export async function linkGoogleAccount(
+  db: D1Database,
+  userId: string,
+  googleId: string,
+  avatarUrl: string
+): Promise<void> {
+  await db
+    .prepare(
+      `UPDATE users
+       SET google_id = ?,
+           email_verified = 1,
+           avatar_url = CASE WHEN avatar_url = '' THEN ? ELSE avatar_url END,
+           updated_at = datetime('now')
+       WHERE id = ?`
+    )
+    .bind(googleId, avatarUrl, userId)
+    .run();
 }
 
 export async function updateUserProfile(

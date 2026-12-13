@@ -32,6 +32,19 @@ export function normalizeUsername(raw: string): string {
   return raw.trim().toLowerCase();
 }
 
+export function suggestUsernameFromEmail(email: string): string {
+  const local = (email.split("@")[0] ?? "").toLowerCase();
+  const cleaned = local
+    .replace(/[^a-z0-9_-]+/g, "-")
+    .replace(/^[-_]+|[-_]+$/g, "")
+    .slice(0, 32)
+    .replace(/^[-_]+|[-_]+$/g, "");
+  if (cleaned.length >= 3 && validateUsername(cleaned) === null) {
+    return cleaned;
+  }
+  return "";
+}
+
 export function validateUsername(username: string): string | null {
   if (username.length < 3 || username.length > 32) {
     return "Username must be between 3 and 32 characters.";
